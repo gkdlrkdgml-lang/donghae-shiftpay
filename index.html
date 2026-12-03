@@ -386,10 +386,11 @@ table.t.inbox th{top:0;z-index:1}
       const ex = extras.filter(x => x.pid === p.id);
       const exH = ex.reduce((a, x) => a + Number(x.hours || 0), 0);
       const weekOver = weeks.reduce((a, w) => a + w.over, 0);
-      const out = { id: p.id, p, total: total + (p.role === '관제' ? exH : 0), worked: total, hol, night, workDays, holDates, night2, night6, nightJ, weeks, weekOver, extraH: exH, extras: ex, shifts: r.shifts.filter(s => inM(s.n)), daily: r.daily };
+      const RT = rateFor(p, y, m);
+      const out = { id: p.id, p, rates: RT, total: total + (p.role === '관제' ? exH : 0), worked: total, hol, night, workDays, holDates, night2, night6, nightJ, weeks, weekOver, extraH: exH, extras: ex, shifts: r.shifts.filter(s => inM(s.n)), daily: r.daily };
       if (p.role === '관제') {
         out.ot = weekOver + exH;
-        out.pay = { ot: floor10(out.ot * (p.otRate || 0)), night: floor10(night * (p.nightRate || 0)), hol: floor10(hol * (p.holRate || 0)) };
+        out.pay = { ot: floor10(out.ot * RT.otRate), night: floor10(night * RT.nightRate), hol: floor10(hol * RT.holRate) };
         out.pay.total = out.pay.ot + out.pay.night + out.pay.hol;
       } else {
         const dayCnt = out.shifts.filter(s => s.kind === '주간' && s.worked > 0).length;
@@ -408,17 +409,25 @@ table.t.inbox th{top:0;z-index:1}
         const overtime = Math.max(0, total - duty - holPay) + exH;
         Object.assign(out, { dayCnt, nightCnt, holDays, actual, duty, holPay, overtimeJ: overtime, nightH: night, leaveKinds: lv, leaveTotal: lvT });
         // 조장 금액: 초과근무시간×시간외단가, 야간시간×야간단가, 휴일지급시간(휴일일수×8)×휴일단가
-        out.pay = { ot: floor10(overtime * (p.otRate || 0)), night: floor10(night * (p.nightRate || 0)), hol: floor10(holPay * (p.holRate || 0)) };
+        out.pay = { ot: floor10(overtime * RT.otRate), night: floor10(night * RT.nightRate), hol: floor10(holPay * RT.holRate) };
         out.pay.total = out.pay.ot + out.pay.night + out.pay.hol;
-        out.hasRate = !!(Number(p.otRate) || Number(p.nightRate) || Number(p.holRate));
+        out.hasRate = !!(RT.otRate || RT.nightRate || RT.holRate);
       }
       res.persons[p.id] = out;
     }
     return res;
   }
+  // 단가 이력: rateHist['YYYY-MM'] 이 그 달부터 적용, 없으면 기본 단가
+  function rateFor(p, y, m) {
+    const ym = `${y}-${String(m).padStart(2, '0')}`;
+    let r = { otRate: Number(p.otRate) || 0, nightRate: Number(p.nightRate) || 0, holRate: Number(p.holRate) || 0 }, from = '';
+    const h = p.rateHist || {};
+    Object.keys(h).sort().forEach(k => { if (k <= ym && h[k]) { r = { otRate: Number(h[k].otRate) || 0, nightRate: Number(h[k].nightRate) || 0, holRate: Number(h[k].holRate) || 0 }; from = k; } });
+    r.from = from; return r;
+  }
   function floor10(v) { return Math.floor(Math.round(v * 1000) / 1000 / 10) * 10; }
 
-  G.Engine = { compute, baseShift, actualShift, leaveHours, dn, ds, dow, mins, fmtMins, ymDays, DOW_KO, SHIFTS, SHIFT_ORDER, KINDS, nameOf, floor10, isHoliday };
+  G.Engine = { compute, rateFor, baseShift, actualShift, leaveHours, dn, ds, dow, mins, fmtMins, ymDays, DOW_KO, SHIFTS, SHIFT_ORDER, KINDS, nameOf, floor10, isHoliday };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>/* ===== 최소 XLSX 작성기 (외부 라이브러리 없이 동작) ===== */
@@ -574,10 +583,10 @@ table.t.inbox th{top:0;z-index:1}
     let t = { f: 0, i: 0, l: 0, m: 0 };
     ppl.forEach((p, k) => {
       const o = R.persons[p.id], r = 5 + k, x = r + 1;
-      const F = E.floor10(o.ot * p.otRate), I = E.floor10(o.night * p.nightRate), L = E.floor10(o.hol * p.holRate);
+      const RT = o.rates; const F = E.floor10(o.ot * RT.otRate), I = E.floor10(o.night * RT.nightRate), L = E.floor10(o.hol * RT.holRate);
       t.f += F; t.i += I; t.l += L; t.m += F + I + L;
-      rows[r] = [cell(k + 1, S.c), cell(p.name, S.c), cell(o.workDays, S.c), cell(r1(o.ot), S.n), cell(p.otRate, S.n), cell(F, S.n, `ROUNDDOWN(D${x}*E${x},-1)`),
-        cell(r1(o.night), S.n), cell(p.nightRate, S.n), cell(I, S.n, `ROUNDDOWN(G${x}*H${x},-1)`), cell(r1(o.hol), S.n), cell(p.holRate, S.n), cell(L, S.n, `ROUNDDOWN(J${x}*K${x},-1)`),
+      rows[r] = [cell(k + 1, S.c), cell(p.name, S.c), cell(o.workDays, S.c), cell(r1(o.ot), S.n), cell(RT.otRate, S.n), cell(F, S.n, `ROUNDDOWN(D${x}*E${x},-1)`),
+        cell(r1(o.night), S.n), cell(RT.nightRate, S.n), cell(I, S.n, `ROUNDDOWN(G${x}*H${x},-1)`), cell(r1(o.hol), S.n), cell(RT.holRate, S.n), cell(L, S.n, `ROUNDDOWN(J${x}*K${x},-1)`),
         cell(F + I + L, S.n, `F${x}+I${x}+L${x}`), (() => { const g = signOf(st, R, p.id); return g.state === 'ok' ? { v: '', s: S.c, img: g.s.img } : cell(g.state === 'stale' ? '서명 후 변경' : '', { border: 1, h: 'center', sz: 8, color: 'C00000', wrap: 1 }); })()];
     });
     const e = 5 + n;
@@ -1173,9 +1182,9 @@ table.t.inbox th{top:0;z-index:1}
     return Object.assign({}, m, d, { seq: 0, signs: clone(parts.signs) || {} });
   }
   function strip(st) { const o = clone(st); delete o.ui; return o; }
-  function splitMaster(st) { return { people: (st.people || []).map(p => { const q = Object.assign({}, p); RATE_KEYS.forEach(k => delete q[k]); return q; }), holidays: st.holidays || [], settings: st.settings || {}, version: st.version || 1 }; }
+  function splitMaster(st) { return { people: (st.people || []).map(p => { const q = Object.assign({}, p); RATE_KEYS.forEach(k => delete q[k]); delete q.rateHist; return q; }), holidays: st.holidays || [], settings: st.settings || {}, version: st.version || 1 }; }
   function splitData(st) { const o = {}; DATA_C.forEach(c => o[c] = st[c] || []); return o; }
-  function splitRates(st) { const r = {}; (st.people || []).forEach(p => { r[p.id] = {}; RATE_KEYS.forEach(k => r[p.id][k] = Number(p[k]) || 0); }); return r; }
+  function splitRates(st) { const r = {}; (st.people || []).forEach(p => { r[p.id] = {}; RATE_KEYS.forEach(k => r[p.id][k] = Number(p[k]) || 0); if (p.rateHist && Object.keys(p.rateHist).length) r[p.id].rateHist = p.rateHist; }); return r; }
   function splitAccounts(st) { const a = {}; (st.people || []).forEach(p => { const id = String(p.loginId || '').trim(); if (id && /^[A-Za-z0-9_-]+$/.test(id)) a[id] = p.id; }); return a; }
 
   function parseConfig(txt) {
@@ -1843,15 +1852,21 @@ table.t.inbox th{top:0;z-index:1}
   function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
 
   // ---------- 설정 ----------
+  function rateHistHtml(p) {
+    const w = v => (Number(v) || 0).toLocaleString('ko-KR');
+    const hs = Object.keys(p.rateHist || {}).sort();
+    if (!hs.length) return '<span class="hint">-</span>';
+    return [`<span class="hint">처음~ ${w(p.otRate)}/${w(p.nightRate)}/${w(p.holRate)}</span>`].concat(hs.map(k => { const r = p.rateHist[k]; return `${k.replace('-', '.')}월~ ${w(r.otRate)}/${w(r.nightRate)}/${w(r.holRate)} <a href="#" data-rhdel="${p.id}|${k}" title="이 변경 취소" style="color:var(--red);text-decoration:none">✕</a>`; })).join('<br>');
+  }
   function vSettings(R) {
     const key = `${st.ui.y}-${pad(st.ui.m)}`;
     const ov = st.settings.dutyDays[key];
     const hol = st.holidays.slice().sort((a, b) => a.date.localeCompare(b.date));
-    return `<h2>인원 · 설정</h2><p class="sub">이름·조·단가를 바꾸면 모든 계산과 출력물에 바로 반영됩니다. 칸을 누르고 고친 뒤 다른 곳을 누르면 저장됩니다.</p>
+    return `<h2>인원 · 설정</h2><p class="sub">칸을 누르고 고친 뒤 다른 곳을 누르면 저장됩니다. <b>단가는 위쪽에서 보고 있는 달(${st.ui.y}년 ${st.ui.m}월)부터 적용</b>되고, 그 전 달 수당은 바뀌지 않습니다. 단가를 바꿀 달로 먼저 이동한 뒤 고치세요.</p>
     <div class="card"><div class="row" style="justify-content:space-between;margin-bottom:10px"><h3 style="margin:0">인원</h3><div class="row"><button class="btn sm" data-act="addP" data-role="조장">＋ 조장 추가</button><button class="btn sm" data-act="addP" data-role="관제">＋ 관제요원 추가</button></div></div>
-    <table class="t edit"><thead><tr><th>구분</th><th>이름</th><th>조</th><th>직급</th><th class="num">시간외 단가</th><th class="num">야간 단가</th><th class="num">휴일 단가</th><th class="num">출력 순번</th><th>로그인 아이디</th><th>근무 시작일</th><th>근무 종료일</th><th></th></tr></thead><tbody>
+    <table class="t edit"><thead><tr><th>구분</th><th>이름</th><th>조</th><th>직급</th><th class="num">시간외 단가<br><span class="hint" style="font-weight:400">${st.ui.y}.${st.ui.m}월 적용</span></th><th class="num">야간 단가<br><span class="hint" style="font-weight:400">${st.ui.y}.${st.ui.m}월 적용</span></th><th class="num">휴일 단가<br><span class="hint" style="font-weight:400">${st.ui.y}.${st.ui.m}월 적용</span></th><th>단가 변경 이력</th><th class="num">출력 순번</th><th>로그인 아이디</th><th>근무 시작일</th><th>근무 종료일</th><th></th></tr></thead><tbody>
     ${st.people.map(p => `<tr data-pid="${p.id}"><td><span class="tag ${p.role === '조장' ? 'j' : 'g'}">${p.role}</span></td><td><input data-pf="name" value="${h(p.name)}"></td><td><select data-pf="team">${[1, 2, 3, 4].map(t => `<option ${Number(p.team) === t ? 'selected' : ''} value="${t}">${t}조</option>`).join('')}</select></td><td><input data-pf="grade" value="${h(p.grade || '')}"></td>
-      <td><input data-pf="otRate" type="number" value="${p.otRate || 0}" style="text-align:right"></td><td><input data-pf="nightRate" type="number" value="${p.nightRate || 0}" style="text-align:right"></td><td><input data-pf="holRate" type="number" value="${p.holRate || 0}" style="text-align:right"></td><td><input data-pf="order" type="number" value="${p.order || ''}" style="text-align:right;width:60px"></td><td><input data-pf="loginId" value="${h(p.loginId || '')}" placeholder="없음" style="width:100px"></td>
+      ${(() => { const rt = E.rateFor(p, st.ui.y, st.ui.m); return `<td><input data-pf="otRate" type="number" value="${rt.otRate}" style="text-align:right"></td><td><input data-pf="nightRate" type="number" value="${rt.nightRate}" style="text-align:right"></td><td><input data-pf="holRate" type="number" value="${rt.holRate}" style="text-align:right"></td><td style="font-size:11.5px;line-height:1.5;white-space:nowrap">${rateHistHtml(p)}</td>`; })()}<td><input data-pf="order" type="number" value="${p.order || ''}" style="text-align:right;width:60px"></td><td><input data-pf="loginId" value="${h(p.loginId || '')}" placeholder="없음" style="width:100px"></td>
       <td><input data-pf="start" type="date" value="${p.start || ''}"></td><td><input data-pf="end" type="date" value="${p.end || ''}"></td><td><button class="btn sm ghost danger" data-pdel="${p.id}">삭제</button></td></tr>`).join('')}</tbody></table>
     <p class="hint" style="margin:10px 0 0">근무 순환: 조장 4조 2교대(주간 08~20 / 야간 20~08, 1조→4조→2조→3조), 관제 4조 3교대 8일 주기(새벽→비번→오전→오전→오후→오후→비번→새벽). 같은 조에 두 명이면 함께 근무합니다. 조장은 단가 0이면 수당은 조장수당내역(시간)으로만 산출됩니다.</p></div>
     <div class="row" style="align-items:stretch">
@@ -1971,6 +1986,7 @@ table.t.inbox th{top:0;z-index:1}
     if (ds.smode) { ui.syncMode = ds.smode; render(); return; }
     if (ds.sel !== undefined && t.closest('[data-sel]')) { ui.sel = ds.sel || null; render(); return; }
     if (ds.pdel) { const p = person(ds.pdel); const used = st.leaves.some(l => l.pid === p.id) || st.changes.some(c => c.fromId === p.id || c.toId === p.id) || st.extras.some(x => x.pid === p.id); if (confirm(`${p.name}을(를) 삭제할까요?${used ? '\n이 사람의 휴가·근무변경·추가근무 기록도 함께 삭제됩니다. 퇴사라면 삭제 대신 근무 종료일을 넣는 것을 권장합니다.' : ''}`)) { st.people = st.people.filter(x => x.id !== p.id); st.leaves = st.leaves.filter(l => l.pid !== p.id); st.changes = st.changes.filter(c => c.fromId !== p.id && c.toId !== p.id); st.extras = st.extras.filter(x => x.pid !== p.id); save('삭제했습니다.'); } return; }
+    if (ds.rhdel) { e.preventDefault(); const [pid, k] = ds.rhdel.split('|'); const p = person(pid); if (confirm(`${p.name}의 ${k.replace('-', '년 ')}월부터 바뀐 단가를 취소할까요? (그 달부터 이전 단가로 계산됩니다)`)) { p.rateHist = Object.assign({}, p.rateHist); delete p.rateHist[k]; save('단가 변경을 취소했습니다.', `단가 변경 취소: ${p.name} ${k}`); } return; }
     if (ds.hdel) { e.preventDefault(); st.holidays = st.holidays.filter(x => x.date !== ds.hdel); save('공휴일을 삭제했습니다.'); return; }
     const act = ds.act;
     if (!act) return;
@@ -2068,7 +2084,16 @@ table.t.inbox th{top:0;z-index:1}
     if (el.id === 'onlySel') { ui.only = el.value; ui.sel = el.value || null; render(); return; }
     if (el.closest('#chForm')) { ui.chDraft = Object.assign(ui.chDraft || {}, readForm('#chForm')); render(); return; }
     if (el.closest('#exForm')) { ui.exDraft = Object.assign(ui.exDraft || {}, readForm('#exForm')); render(); return; }
-    if (el.dataset.pf) { const p = person(el.closest('tr').dataset.pid); let v = el.value.trim ? el.value : el.value; if (el.dataset.pf === 'loginId') { v = v.trim(); if (v && !/^[A-Za-z0-9_-]+$/.test(v)) { toast('로그인 아이디는 영문·숫자만 쓰세요.'); el.value = p.loginId || ''; return; } } if (['otRate', 'nightRate', 'holRate', 'order', 'team'].includes(el.dataset.pf)) v = Number(v) || 0; p[el.dataset.pf] = v; save('저장했습니다.'); return; }
+    if (el.dataset.pf) { const p = person(el.closest('tr').dataset.pid); let v = el.value.trim ? el.value : el.value; if (el.dataset.pf === 'loginId') { v = v.trim(); if (v && !/^[A-Za-z0-9_-]+$/.test(v)) { toast('로그인 아이디는 영문·숫자만 쓰세요.'); el.value = p.loginId || ''; return; } } if (['otRate', 'nightRate', 'holRate', 'order', 'team'].includes(el.dataset.pf)) v = Number(v) || 0;
+      if (['otRate', 'nightRate', 'holRate'].includes(el.dataset.pf)) {
+        const f = el.dataset.pf, ym = `${st.ui.y}-${pad(st.ui.m)}`, cur = E.rateFor(p, st.ui.y, st.ui.m);
+        const hasAny = Object.keys(p.rateHist || {}).length > 0, baseEmpty = !(Number(p.otRate) || Number(p.nightRate) || Number(p.holRate));
+        if (!hasAny && baseEmpty) { p[f] = v; save('단가를 저장했습니다.', `단가 입력: ${p.name}`); return; }
+        p.rateHist = Object.assign({}, p.rateHist || {});
+        p.rateHist[ym] = { otRate: cur.otRate, nightRate: cur.nightRate, holRate: cur.holRate, [f]: v };
+        save(`${p.name} 단가를 ${st.ui.y}년 ${st.ui.m}월부터 바꿨습니다. 그 전 달은 그대로입니다.`, `단가 변경: ${p.name} ${ym}부터`); return;
+      }
+      p[el.dataset.pf] = v; save('저장했습니다.'); return; }
     if (el.dataset.seat !== undefined) { try { localStorage.setItem('dh-seat', el.value.trim()); } catch (x) { } toast('자리 이름을 저장했습니다.'); return; }
     if (el.dataset.sf) { st.settings[el.dataset.sf] = el.value; save('저장했습니다.'); return; }
     if (el.dataset.duty) { if (el.value === '') delete st.settings.dutyDays[el.dataset.duty]; else st.settings.dutyDays[el.dataset.duty] = Number(el.value); save('저장했습니다.'); return; }
